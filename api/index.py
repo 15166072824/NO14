@@ -22,10 +22,24 @@ def getdata(name):
     }
     gitpage = requests.get("https://github.com/" + name  + "?action=show&controller=profiles&tab=contributions&user_id="+ name, headers=headers)
     
+    # 检查状态码
     if gitpage.status_code == 404:
         return {"error": "用户不存在", "total": 0, "contributions": []}
     
     data = gitpage.text
+    
+    # 检查页面内容是否包含 404 相关标识（GitHub 可能返回 200 但显示 404 页面）
+    page_not_found_patterns = [
+        r'Page not found',
+        r'This is not the web page you are looking for',
+        r'404',
+        r'User not found',
+        r'This user doesn\'t exist',
+    ]
+    
+    for pattern in page_not_found_patterns:
+        if re.search(pattern, data, re.IGNORECASE):
+            return {"error": "用户不存在", "total": 0, "contributions": []}
     
     datadatereg = re.compile(r'data-date="(.*?)" id="contribution-day-component')
     datacountreg = re.compile(r'<tool-tip .*?class="sr-only position-absolute">(.*?) contribution')
@@ -34,8 +48,29 @@ def getdata(name):
     datacount = datacountreg.findall(data)
     datacount = list(map(int, [0 if i == "No" else i for i in datacount]))
 
+    # 如果没有找到贡献数据，检查页面是否有用户信息
     if not datadate or not datacount:
-        return {"error": "未找到贡献数据", "total": 0, "contributions": []}
+        # 检查是否有用户信息（说明用户存在但没有贡献）
+        user_info_patterns = [
+            r'itemprop="name"',
+            r'vcard-fullname',
+            r'p-name',
+            r'followers',
+            r'following',
+        ]
+        
+        has_user_info = False
+        for pattern in user_info_patterns:
+            if re.search(pattern, data, re.IGNORECASE):
+                has_user_info = True
+                break
+        
+        if has_user_info:
+            # 用户存在但没有贡献
+            return {"total": 0, "contributions": []}
+        else:
+            # 没有用户信息，可能用户不存在
+            return {"error": "用户不存在", "total": 0, "contributions": []}
         
     sorted_data = sorted(zip(datadate, datacount))
     datadate, datacount = zip(*sorted_data)
